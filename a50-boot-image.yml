@@ -1,0 +1,98 @@
+# Samsung Galaxy A50 (SM-A505F, Exynos 9610, pmOS codename samsung-a50)
+#
+# Put this file in your fork as .github/workflows/a50-boot-image.yml, then
+# Actions -> "A50 boot image" -> Run workflow. You download the result at the end.
+#
+# What it builds, and what it does NOT build:
+#  - NO lk2nd / lk1st / lk/cheip-sd.patch. lk2nd only runs on Qualcomm chips; the A50 has
+#    a Samsung Exynos, so there is no lk2nd target and the patch has nothing to apply to.
+#  - It builds the standard postmarketOS boot.img (kernel + initramfs + device tree) and
+#    the root filesystem image for samsung-a50, using the same pmbootstrap setup that
+#    release.yml uses. Nothing here touches your phone.
+#  - UNTESTED: I could not run it from where I work. If a step fails, the log tail is
+#    printed and uploaded; paste it back and we fix it.
+#  - Expect plain postmarketOS (text console) at best: the A50 has no mainline kernel, and
+#    Cheip OS's shell needs one (docs/PORTING.md: downstream kernels can't run the shell).
+name: A50 boot image
+
+on:
+  workflow_dispatch:
+
+env:
+  DEVICE: samsung-a50
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Install pmbootstrap
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
+          mkdir -p "$HOME/.local/bin"
+          ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sudo modprobe loop || true
+
+      - name: Configure pmbootstrap for the A50
+        run: |
+          yes "" | pmbootstrap init || true
+          pmbootstrap config device "$DEVICE"
+          pmbootstrap config ui console
+          pmbootstrap config user user
+          pmbootstrap config hostname cheip-a50
+          echo "WORK=$(pmbootstrap config work)" >> "$GITHUB_ENV"
+          # Stop early, with a clear message, if the device package is not in pmaports
+          pmbootstrap config device | grep -qx "$DEVICE" || { echo "::error::pmbootstrap does not know $DEVICE"; exit 1; }
+
+      - name: Build the images
+        run: |
+          pmbootstrap -y install --zap --password 147147
+          mkdir -p out
+          pmbootstrap export out
+
+      - name: Check the boot image
+        run: |
+          set -e
+          cd out
+          ls -la
+          BOOT="$(readlink -f "$(ls boot.img* 2>/dev/null | head -1)")"
+          test -n "$BOOT" || { echo "::error::no boot.img was produced"; exit 1; }
+          head -c 8 "$BOOT" | grep -q 'ANDROID!' || { echo "::error::boot.img is not an Android boot image"; exit 1; }
+          echo "boot.img: $(stat -c %s "$BOOT") bytes"
+          sha256sum "$BOOT" | tee ../SHA256SUMS
+          cp "$BOOT" ../boot.img
+
+      - name: Pack the root filesystem
+        run: |
+          ROOT="$(ls out/*.img | grep -v 'boot.img' | head -1)"
+          xz -T0 -6 -c "$(readlink -f "$ROOT")" > "$DEVICE-rootfs.img.xz"
+          sha256sum "$DEVICE-rootfs.img.xz" | tee -a SHA256SUMS
+
+      # Recovery-zip route (the install method the postmarketOS wiki gives for the A50:
+      # adb sideload from a custom recovery). Does not block the boot.img above if it fails.
+      - name: Build the recovery installer zip
+        continue-on-error: true
+        run: |
+          pmbootstrap -y install --zap --android-recovery-zip --password 147147
+          ZIP="$(sudo find "$WORK" -name 'pmos-samsung-a50.zip' | head -1)"
+          test -n "$ZIP" || { echo "::warning::recovery zip not found"; exit 1; }
+          sudo cp "$ZIP" ./pmos-samsung-a50.zip
+          sudo chown "$USER" ./pmos-samsung-a50.zip
+          sha256sum pmos-samsung-a50.zip | tee -a SHA256SUMS
+
+      - name: Upload the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: a50-boot-image
+          path: |
+            boot.img
+            ${{ env.DEVICE }}-rootfs.img.xz
+            pmos-samsung-a50.zip
+            SHA256SUMS
+
+      - name: Log tail on failure
+        if: failure()
+        run: tail -n 200 "$WORK/log.txt" || true
