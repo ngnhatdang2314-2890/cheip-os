@@ -1,0 +1,21 @@
+{
+  "name": "Samsung Galaxy A50",
+  "codename": "samsung-a50",
+  "status": "testing",
+  "maintainer": "anhnhat333",
+  "works": [
+    "Display",
+    "Touch",
+    "Wi-Fi",
+    "USB",
+    "Storage"
+  ],
+  "not_yet": [
+    "GPU graphics",
+    "Sound",
+    "Bluetooth",
+    "Camera",
+    "Calls, SMS and data",
+    "Deep sleep"
+  ]
+}
