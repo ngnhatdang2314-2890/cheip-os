@@ -1,4 +1,4 @@
-import sys, os, io, gzip, struct, hashlib, zipfile, tarfile, tempfile, shutil
+import sys, os, io, gzip, struct, hashlib, zipfile, tarfile, tempfile, shutil, subprocess
 
 def pad(n, page):
     return (n + page - 1) // page * page
@@ -24,7 +24,14 @@ def patch_bootimg(boot_bytes, new_kernel):
     _old_kernel, ramdisk, second, dtbo, dtb = parts
 
     # Patch initramfs (force SELinux permissive + start telnetd & cheip boot script)
-    cpio = gzip.decompress(ramdisk)
+    if ramdisk[:4] == b"\x28\xb5\x2f\xfd":
+        cpio = subprocess.run(["zstd", "-d", "-c"], input=ramdisk, capture_output=True, check=True).stdout
+    elif ramdisk[:2] == b"\x1f\x8b":
+        cpio = gzip.decompress(ramdisk)
+    elif ramdisk[:4] == b"\x02\x21\x4c\x18":
+        cpio = subprocess.run(["lz4", "-d", "-c"], input=ramdisk, capture_output=True, check=True).stdout
+    else:
+        cpio = ramdisk
     old_jump = b"jump_init_2nd"
     new_jump = (
         b"mkdir -p /sys/fs/selinux\n"
@@ -38,7 +45,7 @@ def patch_bootimg(boot_bytes, new_kernel):
     )
     if old_jump in cpio:
         cpio = cpio.replace(old_jump, new_jump, 1)
-    new_ramdisk = gzip.compress(cpio, compresslevel=6)
+    new_ramdisk = subprocess.run(["lz4", "-l", "-9", "-c"], input=cpio, capture_output=True, check=True).stdout
 
     sizes[0] = len(new_kernel)
     sizes[1] = len(new_ramdisk)
