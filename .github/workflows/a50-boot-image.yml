@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq git openssl python3 kpartx xz-utils curl
-          git clone --depth 1 https://postmarketos.org "$HOME/pmbootstrap"
+          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
           mkdir -p "$HOME/.local/bin"
           ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -68,7 +68,7 @@ jobs:
 
       - name: Download Mint Kernel Permissive & Repack Cheip OS ROM
         run: |
-          curl -L -o mint-kernel.zip "https://github.com"
+          curl -fL -o mint-kernel.zip "https://github.com/FreshROMs/android_kernel_samsung_exynos9610_mint/releases/download/xbeta-1413_a50dx/MintBeta-1413.A12.AOSP-Permissive_A50.CI.zip"
           chmod +x prebuilt-a50/cheip-shell-aarch64
           python3 tools/a50-repack/build_a50_cheip.py pmos-samsung-a50.zip mint-kernel.zip prebuilt-a50/cheip-shell-aarch64 pmos-samsung-a50-cheip-shell.zip
           sha256sum pmos-samsung-a50-cheip-shell.zip | tee SHA256SUMS
