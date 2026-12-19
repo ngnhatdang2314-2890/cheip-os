@@ -5,33 +5,29 @@ on:
 
 env:
   DEVICE: samsung-a50
+  CHEIP_ARCH: aarch64
+  CHEIP_FEATURES: desktop
 
 jobs:
   build-shell:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install build deps & aarch64 cross-compiler
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu musl-tools pkg-config libfontconfig1-dev libxkbcommon-dev
+      - name: Alpine edge aarch64 sysroot
+        run: sh scripts/cross-sysroot.sh "$PWD/sysroot"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: shell
-          prefix-key: a50-shell-musl
+          prefix-key: a50-shell-v3
       - name: Cross-compile cheip-shell for Galaxy A50 (aarch64)
-        working-directory: shell
-        env:
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-gnu-gcc
-        run: |
-          cargo build --release --target aarch64-unknown-linux-musl --no-default-features --features desktop --bin cheip-shell
+        run: sh scripts/cross-shell.sh sysroot cheip-shell-aarch64 strip
       - uses: actions/upload-artifact@v4
         with:
           name: cheip-shell-a50
-          path: shell/target/aarch64-unknown-linux-musl/release/cheip-shell
+          path: cheip-shell-aarch64
 
   build-rom:
     needs: build-shell
@@ -73,8 +69,8 @@ jobs:
       - name: Download Mint Kernel Permissive & Repack Cheip OS ROM
         run: |
           curl -L -o mint-kernel.zip "https://github.com"
-          chmod +x prebuilt-a50/cheip-shell
-          python3 tools/a50-repack/build_a50_cheip.py pmos-samsung-a50.zip mint-kernel.zip prebuilt-a50/cheip-shell pmos-samsung-a50-cheip-shell.zip
+          chmod +x prebuilt-a50/cheip-shell-aarch64
+          python3 tools/a50-repack/build_a50_cheip.py pmos-samsung-a50.zip mint-kernel.zip prebuilt-a50/cheip-shell-aarch64 pmos-samsung-a50-cheip-shell.zip
           sha256sum pmos-samsung-a50-cheip-shell.zip | tee SHA256SUMS
 
       - name: Upload Final Cheip OS ROM for Galaxy A50
